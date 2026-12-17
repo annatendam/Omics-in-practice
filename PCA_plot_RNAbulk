@@ -1,0 +1,71 @@
+# Load packages
+library(DESeq2)
+library(ggplot2)
+
+# Read UMI counts
+umi_counts <- read.table(
+  "/scratch/Omics_in_practice/Anna/projects/brbseq/results/umi_counts.txt",
+  header = TRUE,
+  sep = "\t",
+  row.names = 1,
+  check.names = FALSE
+)
+
+# Create timepoints
+timepoints <- c("0h", "6h", "1d", "2d",
+                "3d", "4d", "7d", "8d")
+
+# Assign timepoints based on sample numbers
+
+# Convert column names (sample numbers) into numbers
+sample_numbers <- as.numeric(colnames(umi_counts))
+
+# Repeat the 8 timepoints 3 times for the 24 samples
+sample_timepoints <- rep(timepoints, times = 3)
+
+# Assign the correct timepoint to each sample
+colData <- data.frame(
+  timepoint = factor(
+    sample_timepoints[match(sample_numbers, 1:24)],
+    levels = timepoints
+  ),
+  row.names = colnames(umi_counts)
+)
+
+# Create DESeq2 dataset
+DESeq2_K562 <- DESeqDataSetFromMatrix(
+  countData = as.matrix(umi_counts),
+  colData = colData,
+  design = ~ timepoint
+)
+
+# Filtering
+dim(DESeq2_K562)
+
+DESeq2_K562 <- DESeq2_K562[
+  rowSums(counts(DESeq2_K562)) > 10,
+]
+
+dim(DESeq2_K562)
+
+# VST transformation
+vsd_umi_counts <- vst(DESeq2_K562, blind = TRUE)
+
+# Extract PCA data
+pca_data <- plotPCA(
+  vsd_umi_counts,
+  intgroup = "timepoint",
+  returnData = TRUE
+)
+
+# Add sample numbers
+pca_data$Sample <- rownames(pca_data)
+
+# Create PCA plot
+ggplot(pca_data, aes(x = PC1, y = PC2,
+                     color = timepoint, label = Sample)) +
+  geom_point(size = 3) +
+  geom_text(size = 3, vjust = -1) +
+  xlab("PC1") +
+  ylab("PC2") +
+  theme_classic()
