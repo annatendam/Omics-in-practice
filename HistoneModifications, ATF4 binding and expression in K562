@@ -1,0 +1,61 @@
+
+# Load packages
+library(dplyr)
+library(ggplot2)
+library(corrplot)
+
+# Read expression data
+expression <- read.delim("expression.tsv")
+
+# Read peak scores
+ATF4 <- read.delim("ATF4_gene_scores.tsv")
+H3K27ac <- read.delim("H3K27ac_scores.tsv")
+H3K4me3 <- read.delim("H3K4me3_scores.tsv")
+H3K27me3 <- read.delim("H3K27me3_scores.tsv")
+
+# Combine datasets using gene identifiers
+data <- expression %>%
+  left_join(ATF4, by = "Gene") %>%
+  left_join(H3K27ac, by = "Gene") %>%
+  left_join(H3K4me3, by = "Gene") %>%
+  left_join(H3K27me3, by = "Gene")
+
+# Replace missing peak scores with zero
+data[is.na(data)] <- 0
+
+# Log2 transform expression
+data$logExpr <- log2(data$TPM + 1)
+
+# Scatterplots
+ggplot(data, aes(x = ATF4, y = logExpr)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm") +
+  theme_classic()
+
+# Spearman correlation
+cor.test(data$ATF4, data$logExpr,
+         method = "spearman")
+
+# Correlation matrix
+cor_matrix <- cor(
+  data[, c("ATF4", "H3K27ac",
+           "H3K4me3", "H3K27me3", "logExpr")],
+  method = "spearman",
+  use = "complete.obs"
+)
+
+corrplot(cor_matrix, method = "color",
+         type = "upper")
+
+# Multiple linear regression
+model <- lm(
+  logExpr ~ ATF4 + H3K27ac + H3K4me3 + H3K27me3,
+  data = data
+)
+
+summary(model)
+
+# Save integrated dataset
+write.table(data, "Integrated_table.tsv",
+            sep = "\t", quote = FALSE,
+            row.names = FALSE)
