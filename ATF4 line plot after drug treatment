@@ -1,0 +1,112 @@
+
+# ATF4 expression over time - line chart
+
+# Load packages
+library(DESeq2)
+library(ggplot2)
+library(dplyr)
+
+# Read UMI counts
+umi_counts <- read.table(
+  "/scratch/Omics_in_practice/Anna/projects/brbseq/results/umi_counts.txt",
+  header = TRUE,
+  sep = "\t",
+  row.names = 1,
+  check.names = FALSE
+)
+
+# Define timepoints
+timepoints <- c("0h", "6h", "1d", "2d",
+                "3d", "4d", "7d", "8d")
+
+# Assign timepoints to samples
+sample_numbers <- as.numeric(colnames(umi_counts))
+
+sample_timepoints <- rep(timepoints, times = 3)
+
+colData <- data.frame(
+  timepoint = factor(
+    sample_timepoints[match(sample_numbers, 1:24)],
+    levels = timepoints
+  ),
+  row.names = colnames(umi_counts)
+)
+
+# Check sample assignment
+print(table(colData$timepoint))
+
+# Create DESeq2 dataset
+dds <- DESeqDataSetFromMatrix(
+  countData = as.matrix(umi_counts),
+  colData = colData,
+  design = ~ timepoint
+)
+
+# Filter genes
+dds <- dds[rowSums(counts(dds)) > 10, ]
+
+# Variance stabilising transformation
+vsd <- vst(dds, blind = FALSE)
+
+# Extract ATF4 expression
+atf4_id <- grep(
+  "^ENSG00000128272",
+  rownames(vsd),
+  value = TRUE
+)
+
+atf4_expression <- assay(vsd)[atf4_id, ]
+
+# Create plotting data
+plot_data <- data.frame(
+  Sample = names(atf4_expression),
+  Expression = as.numeric(atf4_expression),
+  Timepoint = colData$timepoint
+)
+
+# Calculate mean and standard deviation
+summary_data <- plot_data %>%
+  group_by(Timepoint) %>%
+  summarise(
+    Mean = mean(Expression),
+    SD = sd(Expression),
+    .groups = "drop"
+  )
+
+# Create line chart
+ggplot() +
+  geom_line(
+    data = summary_data,
+    aes(x = Timepoint, y = Mean, group = 1)
+  ) +
+  geom_point(
+    data = plot_data,
+    aes(x = Timepoint, y = Expression),
+    size = 2,
+    alpha = 0.6,
+    position = position_jitter(width = 0.08)
+  ) +
+  geom_point(
+    data = summary_data,
+    aes(x = Timepoint, y = Mean),
+    size = 3
+  ) +
+  geom_errorbar(
+    data = summary_data,
+    aes(
+      x = Timepoint,
+      ymin = Mean - SD,
+      ymax = Mean + SD
+    ),
+    width = 0.15
+  ) +
+  labs(
+    title = "ATF4 expression over time",
+    x = "Time after treatment",
+    y = "VST-normalised ATF4 expression"
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
